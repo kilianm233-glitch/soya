@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 
 const rootDir = path.resolve(import.meta.dirname, '..');
 const distHtmlPath = path.join(rootDir, 'dist', 'index.html');
@@ -19,36 +20,45 @@ if (!styleMatch || !scriptMatch) {
   process.exit(1);
 }
 
-const cssBase64 = Buffer.from(styleMatch[1].replace(/<\\\/style/gi, '</style'), 'utf8').toString('base64');
-const jsBase64 = Buffer.from(scriptMatch[1].replace(/<\\\/script/gi, '</script'), 'utf8').toString('base64');
+const rawCss = styleMatch[1].replace(/<\\\/style/gi, '</style');
+const rawJs = scriptMatch[1].replace(/<\\\/script/gi, '</script');
+
+const wrap120 = (s) => s.replace(/(.{120})/g, '$1\n');
+const cssGzBase64 = wrap120(zlib.gzipSync(Buffer.from(rawCss, 'utf8'), { level: 9 }).toString('base64'));
+const jsGzBase64 = wrap120(zlib.gzipSync(Buffer.from(rawJs, 'utf8'), { level: 9 }).toString('base64'));
 
 const FALLBACK_BLOCK = `<!-- SOYA_PORTABLE_FALLBACK_START -->
-    <script type="text/plain" id="soya-portable-css">${cssBase64}</script>
-    <script type="text/plain" id="soya-portable-js">${jsBase64}</script>
+    <script type="text/plain" id="soya-portable-css">${cssGzBase64}</script>
+    <script type="text/plain" id="soya-portable-js">${jsGzBase64}</script>
     <script>
       (function () {
         var booted = false;
-        function decodeBase64Utf8(id) {
+        async function decodeGzipBase64Utf8(id) {
           var el = document.getElementById(id);
           if (!el || !el.textContent) return '';
-          var binary = atob(el.textContent.trim());
+          var binary = atob(el.textContent.replace(/\\s+/g, ''));
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i++) {
             bytes[i] = binary.charCodeAt(i);
           }
-          return new TextDecoder('utf-8').decode(bytes);
+          if (typeof DecompressionStream === 'function') {
+            var ds = new DecompressionStream('gzip');
+            var stream = new Blob([bytes]).stream().pipeThrough(ds);
+            return await new Response(stream).text();
+          }
+          throw new Error("Brauzeringiz DecompressionStream (gzip) ni qo'llab-quvvatlamaydi.");
         }
-        function bootPortable() {
+        async function bootPortable() {
           if (booted || window.__SOYA_APP_BOOTED__) return;
           booted = true;
           try {
-            var cssText = decodeBase64Utf8('soya-portable-css');
+            var cssText = await decodeGzipBase64Utf8('soya-portable-css');
             if (cssText) {
               var style = document.createElement('style');
               style.textContent = cssText;
               document.head.appendChild(style);
             }
-            var jsText = decodeBase64Utf8('soya-portable-js');
+            var jsText = await decodeGzipBase64Utf8('soya-portable-js');
             if (jsText) {
               var script = document.createElement('script');
               script.textContent = jsText;
@@ -57,7 +67,7 @@ const FALLBACK_BLOCK = `<!-- SOYA_PORTABLE_FALLBACK_START -->
           } catch (err) {
             var root = document.getElementById('root');
             if (root) {
-              root.textContent = 'O\\'yinni yuklashda xatolik yuz berdi: ' + String(err);
+              root.textContent = "O'yinni yuklashda xatolik yuz berdi: " + String(err);
             }
           }
         }
@@ -89,8 +99,11 @@ if (!rootHtml.includes('</body>')) {
   process.exit(1);
 }
 
-rootHtml = rootHtml.replace('</body>', () => `    ${FALLBACK_BLOCK}\n  </body>`);
-fs.writeFileSync(rootHtmlPath, rootHtml, 'utf8');
+const nextRootHtml = rootHtml.replace('</body>', () => `  ${FALLBACK_BLOCK}\n  </body>`);
+const currentRootHtml = fs.readFileSync(rootHtmlPath, 'utf8');
+if (nextRootHtml !== currentRootHtml) {
+  fs.writeFileSync(rootHtmlPath, nextRootHtml, 'utf8');
+}
 
 const sizeKb = Math.round(fs.statSync(rootHtmlPath).size / 1024);
-console.log(`Synced portable root index.html (${sizeKb} KB) and dist/index.html (${Math.round(distHtml.length / 1024)} KB).`);
+console.log(`Synced compact portable root index.html (${sizeKb} KB) and standalone dist/index.html (${Math.round(distHtml.length / 1024)} KB).`);

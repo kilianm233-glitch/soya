@@ -2,6 +2,7 @@ import {
   Check,
   Coins,
   Copy,
+  Download,
   Lock,
   LogIn,
   Moon,
@@ -214,6 +215,17 @@ export function TitleOverlay({
               {coins}
             </span>
           </button>
+
+          {typeof window !== 'undefined' && window.location.protocol !== 'file:' && (
+            <a
+              href="/api/download-standalone"
+              download="index.html"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm border border-slate-900/15 bg-white/85 px-3.5 py-1.5 text-xs font-medium tracking-wider text-slate-900 backdrop-blur-sm transition-colors duration-150 hover:bg-white dark:border-white/15 dark:bg-[#07080a]/90 dark:text-white dark:hover:border-white/35 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              index.html yuklab olish
+            </a>
+          )}
         </div>
 
         {/* Skin Shop Drawer */}

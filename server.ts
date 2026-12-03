@@ -98,11 +98,23 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
 
+  const distDir = path.resolve(__dirname, 'dist');
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
   });
 
-  const distDir = path.resolve(__dirname, 'dist');
+  app.get('/api/download-standalone', async (_req, res) => {
+    const standalonePath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(standalonePath)) {
+      res.status(404).send('Standalone index.html hali tayyor emas.');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="index.html"');
+    res.sendFile(standalonePath);
+  });
+
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(distDir, 'index.html'));
 
   if (isProd) {
